@@ -1,0 +1,11 @@
+{
+  "basis": "score",
+  "measureCount": 4,
+  "intent": {
+    "key": { "tonic": "E", "mode": "harmonic_minor" },
+    "expectedBeats": "12",
+    "phraseMeasures": 4,
+    "ranges": { "lead": [48, 84] },
+    "maxPolyphony": { "lead": 1 }
+  }
+}
