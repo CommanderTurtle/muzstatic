@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101419"><meta name="description" content="A static, local-first workspace for the muz music language.">
+  <title>muzstatic</title><link rel="stylesheet" href="./assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="mark" aria-hidden="true">m<span>∿</span></span><strong>muzstatic</strong><span class="tag">web workspace</span></div>
+    <nav aria-label="Project actions"><button id="new">New</button><button id="open-link">Open link</button><button id="open-files">Files</button><button id="open-folder">Folder</button><button id="share" class="accent">Share</button><button id="reference">Reference</button></nav>
+  </header>
+  <section class="transport" aria-label="Playback">
+    <button id="play" class="primary" title="Play / pause (Ctrl+Enter)">▶ Play</button><button id="stop" title="Stop and return to start">■</button>
+    <button id="compile" title="Compile (Ctrl+S)">Compile</button>
+    <div class="time"><output id="position">0:00.0</output><span>/</span><output id="duration">—</output></div>
+    <span id="tempo" class="tag">— BPM</span><label class="volume">Vol <input id="volume" type="range" min="0" max="100" value="70" aria-label="Volume"></label>
+    <div class="spacer"></div><button id="export-midi">MIDI ↓</button><button id="export-wav">WAV ↓</button><button id="save-project">Project ↓</button>
+  </section>
+  <main>
+    <section class="editor-panel" aria-label="Source editor">
+      <div class="panel-heading"><label>PROJECT <input id="project-title" aria-label="Project title" value="Untitled"></label><div><button id="add-file" title="Add a source file">+</button><button id="remove-file" title="Remove selected file">−</button></div></div>
+      <div class="filebar"><select id="file" aria-label="Selected source file"></select><label class="entry-label">entry <select id="entry" aria-label="Entry file"></select></label></div>
+      <div class="editor-wrap"><pre id="line-numbers" aria-hidden="true">1</pre><textarea id="editor" aria-label="Muz source" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off"></textarea></div>
+      <div class="editor-footer"><span id="file-info">UTF-8</span><span>Ctrl+S compile · Ctrl+Enter play</span></div>
+    </section>
+    <section class="output-panel" aria-label="Compiled music">
+      <div class="panel-heading"><span>SCORE</span><span id="score-info" class="tag">Not compiled</span></div>
+      <div class="score-scroll"><div id="tracks" class="tracks"></div><div id="empty-score">Compile a .muz file to view its score.</div></div>
+      <section class="console" aria-label="Compiler output"><div class="panel-heading"><span>OUTPUT</span><button id="cancel" hidden>Cancel</button></div><pre id="messages" role="status" aria-live="polite">Ready.</pre></section>
+    </section>
+  </main>
+  <footer><span><span class="dot"></span> <span id="status">Local workspace</span></span><span id="link-state">Embedded links use ln.kr v4</span><a href="./source/index.html" target="_blank" rel="noreferrer">Source</a><a href="https://github.com/apage43/muz" target="_blank" rel="noreferrer">muz engine ↗ <span id="engine-version"></span></a></footer>
+
+  <dialog id="link-dialog"><form id="link-form"><div class="dialog-heading"><h2>Open a project</h2><button type="button" class="close" aria-label="Close">×</button></div><label>Raw URL, ln.kr link, fragment, or gist<input id="link-input" type="text" placeholder="https://… / #s:… / #ss:…" required autocomplete="off"></label><p>Public sources must allow browser CORS. Links import data only; playback starts when you press Play.</p><div class="dialog-actions"><button type="submit" class="primary">Open</button></div></form></dialog>
+  <dialog id="share-dialog"><div class="dialog-heading"><h2>Share project</h2><button class="close" aria-label="Close">×</button></div><p>Embedded includes the project files and assets. Source links point to a raw .muz or project JSON. Superlinks point to a one-line link document.</p><label>Source or pointer URL (optional)<input id="source-input" type="url" placeholder="https://…"></label><div class="dialog-actions"><button id="share-embedded" class="primary">Copy embedded</button><button id="share-source">Copy source link</button><button id="share-super">Copy superlink</button></div><label>Share URL<textarea id="share-output" readonly rows="4" aria-label="Share URL"></textarea></label><p id="share-status" role="status"></p></dialog>
+  <dialog id="reference-dialog" class="reference-dialog"><div class="dialog-heading"><h2>Reference</h2><button class="close" aria-label="Close">×</button></div><p>The bundled standard library is the engine’s own source. Copy code into your project, or import its module name without the .muz suffix.</p><select id="library" aria-label="Standard library module"></select><pre id="library-source"></pre><p>WAV/FLAC samples, MIDI, and SFZ can be imported with a project folder. Native VST3/CLAP hosts and DAWProject compilation remain in the desktop engine.</p><a href="https://github.com/apage43/muz/blob/main/docs/language.md" target="_blank" rel="noreferrer">Full muz language reference ↗</a><p id="provenance"></p></dialog>
+  <input id="file-input" type="file" multiple hidden><input id="folder-input" type="file" webkitdirectory multiple hidden>
+  <script type="module" src="./assets/app.js"></script>
+</body>
+</html>
