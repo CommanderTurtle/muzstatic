@@ -90,8 +90,8 @@ impl Host {
                 let beats = compiled.score.iter().map(|s| muz::music::real(s.pattern.span)).fold(0.0, f64::max);
                 let score_tracks: Vec<_> = compiled.score.iter().map(|t| json!({"id":t.id,"policy":t.policy,"span":t.pattern.span,"notes":t.pattern.notes.len()})).collect();
                 let performed_tracks: Vec<_> = compiled.session.tracks.iter().map(|t| match &t.source {
-                    muz::model::TrackSource::Pattern(p) => json!({"id":t.id,"ppq":muz::model::TICKS_PER_BEAT,"endBeat":p.notes.iter().map(|n|(n.start_ticks+n.duration_ticks) as f64 / muz::model::TICKS_PER_BEAT as f64).fold(0.0,f64::max)}),
-                    muz::model::TrackSource::Midi(m) => json!({"id":t.id,"ppq":m.imported.summary.ppq,"endBeat":m.imported.summary.end_tick as f64 / m.imported.summary.ppq as f64})
+                    muz::model::TrackSource::Pattern(p) => { let end = p.notes.iter().map(|n|n.start_ticks+n.duration_ticks).max().unwrap_or(0); json!({"id":t.id,"ppq":muz::model::TICKS_PER_BEAT,"end":[end,muz::model::TICKS_PER_BEAT],"endBeat":end as f64 / muz::model::TICKS_PER_BEAT as f64}) },
+                    muz::model::TrackSource::Midi(m) => json!({"id":t.id,"ppq":m.imported.summary.ppq,"end":[m.imported.summary.end_tick,m.imported.summary.ppq],"endBeat":m.imported.summary.end_tick as f64 / m.imported.summary.ppq as f64})
                 }).collect();
                 let response = json!({"title": compiled.session.extras.title, "bpm": status.transport.bpm, "meter": compiled.session.transport.meter(), "beats": beats, "endTick": status.end_tick, "frames": status.end_project_frame.ceil() as u64, "rate":rate, "tail": compiled.session.extras.tail, "tracks": tracks, "scoreTracks":score_tracks,"performedTracks":performed_tracks,"sections":compiled.session.extras.sections,"transport":compiled.session.transport,"scorePpq":muz::compile::PPQ,"diagnostics": compiled.diagnostics, "locations": compiled.locations});
                 self.rate = rate; self.context = Some(context); self.compiled = Some(compiled); self.engine = Some(engine);
