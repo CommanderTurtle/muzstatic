@@ -37,10 +37,10 @@ async function dispatch(message) {
       if (typeof params.name !== 'string' || !tools.some(t => t.name === params.name)) return error(id, -32602, 'Unknown tool.');
       if (active.size > 4) return error(id, -32000, 'At most four tool jobs may run concurrently.');
       try {
-        const value = await service.call(params.name, params.arguments ?? {}, { signal: controller.signal });
+        const { _image, ...value } = await service.call(params.name, params.arguments ?? {}, { signal: controller.signal, images: true });
         const text = JSON.stringify(value);
         if (Buffer.byteLength(text) > 1024 * 1024) throw Error('Tool response exceeds 1 MiB. Request fewer rows/lines/measures or save an export.');
-        result = { content: [{ type: 'text', text }], ...(protocol === '2024-11-05' ? {} : { structuredContent: value }), isError: false };
+        result = { content: [{ type: 'text', text }, ...(_image ? [_image] : [])], ...(protocol === '2024-11-05' ? {} : { structuredContent: value }), isError: false };
       } catch (e) {
         const value = { error: e.message, ...(e.diagnostic ? { diagnostic: e.diagnostic } : {}) };
         result = { content: [{ type: 'text', text: JSON.stringify(value) }], ...(protocol === '2024-11-05' ? {} : { structuredContent: value }), isError: true };

@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { mkdtemp, readFile, rm, mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, mkdir, writeFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -26,6 +26,15 @@ test('workspace revision edits, snapshots, directory imports and escape boundari
   await ws.write('lib/theme.muz', 'phrase("C4:w")');
   expect(Object.keys((await ws.project({ path: '.' })).project.files)).toEqual(['lib/theme.muz', 'song.muz']);
   expect(Object.keys((await ws.project({ path: 'song.muz' })).project.files)).toEqual(['song.muz']);
+}));
+test('symlink/junction reads and output parents cannot escape the chosen root', async () => temporary(async root => {
+  await mkdir(join(root, 'inside')); await mkdir(join(root, 'outside'));
+  await writeFile(join(root, 'outside/secret.muz'), '42');
+  await symlink(join(root, 'outside'), join(root, 'inside/jump'), process.platform === 'win32' ? 'junction' : 'dir');
+  const ws = await createWorkspace(join(root, 'inside'));
+  await expect(ws.read('jump/secret.muz')).rejects.toThrow('escapes');
+  await expect(ws.write('jump/new.muz', '42')).rejects.toThrow('escapes');
+  await expect(ws.project({ path: '.' })).rejects.toThrow('symlink');
 }));
 test('all service layers share engine provenance, render without playback, and never overwrite', async () => temporary(async root => {
   const s = await createService({ root });
@@ -61,16 +70,18 @@ async function client(root) {
   });
   const send = message => child.stdin.write(JSON.stringify(message) + '\n');
   return {
-    async request(method, params = {}) {
+    start(method, params = {}) {
       const id = ++next;
-      const result = new Promise((resolve, reject) => {
+      const promise = new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(Error('MCP response timed out: ' + stderr)), 5000);
         pending.set(id, { resolve, reject, timer });
       });
-      send({ jsonrpc: '2.0', id, method, params }); return result;
+      send({ jsonrpc: '2.0', id, method, params }); return { id, promise };
     },
+    request(method, params = {}) { return this.start(method, params).promise; },
     notify(method, params = {}) { send({ jsonrpc: '2.0', method, params }); },
     async close() {
+      for (const p of pending.values()) clearTimeout(p.timer);
       child.stdin.end();
       await Promise.race([new Promise(resolve => child.once('exit', resolve)), new Promise(resolve => setTimeout(() => { child.kill(); resolve(); }, 2000))]);
       expect(stderr).toBe('');
@@ -93,5 +104,23 @@ test('stdio MCP handshake, discovery, native tool calls, prompts/resources and e
     expect((await c.request('prompts/get', { name: 'compose', arguments: { brief: 'A tiny 3/4 waltz.' } })).result.messages[0].content.text).toContain('3/4 waltz');
     expect((await c.request('not/a/method')).error.code).toBe(-32601);
     expect((await c.request('ping')).result).toEqual({});
+    const image = await c.request('tools/call', { name: 'muz_view_colorful', arguments: { project: inline, output: 'colorful.png', width: 1200 } });
+    expect(image.result.isError).toBe(false);
+    expect(image.result.content[1].type).toBe('image'); expect(image.result.content[1].mimeType).toBe('image/png');
+    expect(Buffer.from(image.result.content[1].data, 'base64').subarray(0, 4)).toEqual(Buffer.from([137, 80, 78, 71]));
+    expect(image.result.structuredContent._image).toBeUndefined();
+    const cancelled = c.start('tools/call', { name: 'muz_analyze', arguments: { project: inline } });
+    c.notify('notifications/cancelled', { requestId: cancelled.id });
+    expect((await c.request('ping')).result).toEqual({});
+    expect(await Promise.race([cancelled.promise, new Promise(resolve => setTimeout(() => resolve('cancelled-without-response'), 100))])).toBe('cancelled-without-response');
+  } finally { await c.close(); }
+}));
+test('older MCP clients negotiate a supported protocol without unsupported structured results', async () => temporary(async root => {
+  const c = await client(root);
+  try {
+    expect((await c.request('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'legacy-test', version: '1' } })).result.protocolVersion).toBe('2024-11-05');
+    c.notify('notifications/initialized');
+    const result = await c.request('tools/call', { name: 'muz_evaluate', arguments: { project: { entry: 'math.muz', files: { 'math.muz': 'assert(1b / 3 * 3 == 1b); 2 + 3' } } } });
+    expect(result.result.isError).toBe(false); expect(result.result.structuredContent).toBeUndefined(); expect(JSON.parse(result.result.content[0].text).result).toBe(5);
   } finally { await c.close(); }
 }));

@@ -25,6 +25,7 @@ const definitions = [
   ['muz_render', 'Export actual engine WAV PCM24 stereo/48k or MIDI into --root; never plays speakers and never overwrites. seconds optionally requests a prefix preview. Full WAVs over 60s require an explicit larger maxSeconds budget (max 900). Native plugins/DAWProject need upstream desktop tools.', object({ ...source, format: { type: 'string', enum: ['wav', 'midi'] }, output: string, seconds: { ...number, minimum: .01, maximum: 900 }, maxSeconds: integer(1, 900) }, ['format', 'output']), false],
   ['muz_share', 'Build local lnkr v4 embedded/source/superlink URLs for muzstatic. Does not fetch or publish. Large links require an output .txt path so they do not flood model context. Raw .muz is single-file; use project JSON for imports/assets.', object({ ...source, mode: { type: 'string', enum: ['embedded', 'source', 'superlink'] }, url: string, baseUrl: string, output: string }), true],
   ['muz_reference', 'Read bundled composition/analysis guidance, real upstream docs, template or standard-library source. Use query to locate literal terms, then line paging. list returns available topics.', object({ topic: string, query: string, startLine: integer(1, 1_000_000), limit: integer(1, 300) }), true],
+  ['muz_view_colorful', 'Export and view a deterministic PNG mathematical score portrait: circle-of-fifths gradient, complex unit-circle path, pitch/register, onset density, entropy, interval friction and phase motion. Uses actual compiled notes, not audio or a genre/quality classifier. Saves under --root, never overwrites. Defaults to up to 256 measures; nextMeasure discloses more.', object({ ...source, output: string, options: analysisSchema, width: integer(1200, 2400), pitchMin: integer(0, 126), pitchMax: integer(1, 127) }, ['output']), false],
 ];
 export const tools = definitions.map(([name, description, inputSchema, readOnly]) => ({ name, description, inputSchema, annotations: { readOnlyHint: name === 'muz_share' ? false : readOnly, destructiveHint: name === 'muz_write', openWorldHint: false } }));
 
@@ -34,11 +35,11 @@ export async function createService({ root, wasm = join(ROOT, 'dist/assets/muz.w
   const provenance = await readFile(join(dirname(wasm), 'engine.json'), 'utf8').then(JSON.parse).catch(() => null);
   async function reference(args) {
     const library = JSON.parse(await readFile(join(ROOT, 'dist/assets/library.json'), 'utf8'));
-    const topics = ['compose', 'analysis', 'toolkit', 'language', 'workflow', 'performance', 'embedding', 'template', ...library.map(m => m.name)];
+    const topics = ['compose', 'analysis', 'colorful', 'toolkit', 'language', 'workflow', 'performance', 'embedding', 'template', ...library.map(m => m.name)];
     if (!args.topic || args.topic === 'list') return { topics, engine: provenance };
     let text;
     if (args.topic === 'compose') text = await readFile(join(ROOT, 'skills/muz-compose/SKILL.md'), 'utf8');
-    else if (['analysis', 'toolkit'].includes(args.topic)) text = await readFile(join(ROOT, `docs/${args.topic}.md`), 'utf8');
+    else if (['analysis', 'colorful', 'toolkit'].includes(args.topic)) text = await readFile(join(ROOT, `docs/${args.topic}.md`), 'utf8');
     else if (args.topic === 'template') text = await readFile(join(ROOT, 'dist/assets/template.muz'), 'utf8');
     else if (['language', 'workflow', 'performance', 'embedding'].includes(args.topic)) text = await readFile(join(ROOT, `dist/reference/${args.topic}.md`), 'utf8');
     else { text = library.find(m => m.name === args.topic)?.source; if (text === undefined) throw Error(`Unknown topic ${args.topic}; request list.`); }
@@ -53,7 +54,7 @@ export async function createService({ root, wasm = join(ROOT, 'dist/assets/muz.w
   }
   return {
     root: workspace.root, engine: provenance, reference,
-    async call(name, args = {}, { signal } = {}) {
+    async call(name, args = {}, { signal, images = false } = {}) {
       const tool = tools.find(t => t.name === name);
       if (!tool) throw Error(`Unknown tool: ${name}`);
       validate(args, tool.inputSchema);
@@ -74,6 +75,12 @@ export async function createService({ root, wasm = join(ROOT, 'dist/assets/muz.w
       const loaded = await workspace.project(args);
       if (action === 'share') return share(loaded, args);
       const job = { action, project: loaded.project };
+      if (action === 'view_colorful') {
+        if (!args.output.toLowerCase().endsWith('.png')) throw Error('Colorful output must end in .png.');
+        job.action = 'colorful'; job.options = args.options;
+        job.drawing = { width: args.width, pitchMin: args.pitchMin, pitchMax: args.pitchMax };
+        job.provenance = { sourceRevision: loaded.revision, engine: provenance };
+      }
       if (action === 'inspect') {
         if (args.basis && args.view !== 'notes') throw Error('basis applies only to the normalized notes view. Native score/performance views already identify their basis.');
         job.view = args.view; job.basis = args.basis || 'score'; job.page = {};
@@ -89,6 +96,10 @@ export async function createService({ root, wasm = join(ROOT, 'dist/assets/muz.w
       }
       const result = await runJob(job, { wasm, timeoutMs, signal });
       if (signal?.aborted) throw Error('Cancelled.');
+      if (action === 'view_colorful') {
+        if (result.bytes.length > 4 * 1024 * 1024) throw Error('PNG exceeds 4 MiB; request a smaller width/window.');
+        return { ...result.metadata, ...await workspace.save(args.output, result.bytes), ...(images ? { _image: { type: 'image', mimeType: 'image/png', data: Buffer.from(result.bytes).toString('base64') } } : {}) };
+      }
       if (action === 'render') {
         const { bytes, info, ...metadata } = result;
         return { ...metadata, ...await workspace.save(args.output, bytes), sourceRevision: loaded.revision, engine: provenance };

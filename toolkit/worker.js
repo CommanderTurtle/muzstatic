@@ -1,6 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { loadEngine } from './wasm.js';
 import { analyze } from './analysis.js';
+import { colorfulPNG } from './colorful.js';
 
 async function execute(job, wasm) {
   const engine = await loadEngine(wasm), call = value => engine.call(value);
@@ -13,7 +14,7 @@ async function execute(job, wasm) {
     if (job.view === 'explain') return call({ command: 'explain', ...job.page });
     return call({ command: 'inspect', view: job.view, page: job.page });
   }
-  if (job.action === 'analyze') {
+  if (job.action === 'analyze' || job.action === 'colorful') {
     const notes = [], basis = job.options?.basis || 'score';
     let offset = 0;
     for (;;) {
@@ -25,7 +26,9 @@ async function execute(job, wasm) {
       if (page.next <= offset) throw Error('Engine note pagination did not advance.');
       offset = page.next;
     }
-    return analyze(info, notes, job.options);
+    const options = job.action === 'colorful' ? { measureCount: 256, ...job.options } : job.options;
+    const study = analyze(info, notes, options);
+    return job.action === 'colorful' ? colorfulPNG(info, notes, study, job.drawing, job.provenance) : study;
   }
   if (job.action === 'render') {
     if (job.format === 'midi') { const result = call({ command: 'midi' }); return { bytes: engine.blob(result.length), info, format: 'midi' }; }
@@ -50,7 +53,7 @@ async function execute(job, wasm) {
         let sample = pcm[i];
         if (!Number.isFinite(sample)) { sample = 0; nonfiniteSamples++; }
         peak = Math.max(peak, Math.abs(sample)); if (Math.abs(sample) > 1) clippedSamples++;
-        const value = Math.round(Math.max(-1, Math.min(1, sample)) * 8388607), p = 44 + at * 6 + i * 3;
+        const value = Math.round(Math.max(-1, Math.min(1, sample)) * (sample < 0 ? 8388608 : 8388607)), p = 44 + at * 6 + i * 3;
         bytes[p] = value & 255; bytes[p + 1] = (value >> 8) & 255; bytes[p + 2] = (value >> 16) & 255;
       }
       at += count;
