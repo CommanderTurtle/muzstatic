@@ -21,10 +21,11 @@ rustup target add wasm32-unknown-unknown
 From this directory:
 
 ```sh
+bun install
 bun run dev
 ```
 
-That one command fetches the pinned public engine, builds its portable WebAssembly host, writes `dist/`, and serves it at **http://127.0.0.1:8196/**. First build needs network access for Git/Cargo. There is no npm install step.
+After the one-time dependency install, `bun run dev` fetches the pinned public engine and workbench, builds their portable WebAssembly hosts, writes `dist/`, and serves it at **http://127.0.0.1:8196/**. First build needs network access for Git/Cargo. Frontend dependencies are build-time only.
 
 To use your own existing muz checkout instead:
 
@@ -117,6 +118,12 @@ Minimal project shape:
 Limits: 500 source files, 4 MiB source text, 500 assets / 64 MiB asset bytes, 512 KiB URL fragments, 12 pointer hops, 30-second source fetches, and 512 MiB WAV output. Big sample projects are better shared as raw project JSON URLs than enormous fragments. Compilation uses upstream's evaluation/graph budgets in a terminable worker.
 
 ## Portable workflow
+
+**Workbench ↗** opens the current project in the bundled [upstream muzpad workbench](https://github.com/apage43/muzpad), pinned by `workbench.json`. Its shared source editor, folding/search, Markdown library, revision details, routing/voice/automation views, analysis, themes, connected-folder saves/conflicts/recovery, and custom audio/MIDI exports are the original implementations. **Open link**, **Copy link**, and **Studio ↗** provide raw/gist/ln.kr/superlink import and bidirectional handoff. This remains a static browser application. The upstream browser host accepts MIDI/WAV/FLAC assets within its own limits; projects with other binary types stay in Studio. Oversized embedded projects should use a raw project JSON link.
+
+Workspace handoffs use one-use same-origin IndexedDB records, so local samples do not have to fit in a URL. They expire after 15 minutes and are removed on use; at most eight pending transfers remain. Public **Copy link** still uses portable ln.kr encoding. `workbench-build.json` records the upstream/core pins and actual frontend dependency versions, including patched DOMPurify/Vite versions. The original checkout stays untouched.
+
+Muzpad's native Linux application is a separate Tauri host of the same workbench, with native muz in an owned child process and installed CLAP/VST3 resources. Its `desktop:dev`, `desktop:build`, and packaging commands remain upstream's native workflow. The hosted static page neither launches local executables nor opens an unauthenticated native-engine listener.
 
 The static workspace includes streaming playback and scrubbing, loops, live revisions, a source-backed piano roll and track mixer, parser diagnostics, revision restore, project files, existing gist/raw/ln.kr/superlinks, sample catalogs, native-library downloads, engine inspection, and WAV/MIDI/stems/DAWProject export.
 

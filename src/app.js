@@ -7,6 +7,8 @@ import { normalizeCatalog, loadCatalog, importCatalog } from './catalog.js';
 import { zipArchive } from './zip.js';
 import { exportDawproject } from './dawproject.js';
 import { CodeEditor } from './code-editor.js';
+import { writeHandoff, readHandoff } from './project-transfer.js';
+import { toWorkbench } from './workbench-project.js';
 const $ = id => document.getElementById(id);
 const base = new URL('.', import.meta.url);
 let project, selected, dirty = true, compiled, acceptedRevision = -1, revision = 0, sharingTimer, draftTimer, shownFrame = 0;
@@ -374,6 +376,12 @@ $('remove-file').onclick = () => { if (selected === project.entry || selected ==
 $('compile').onclick = () => action(compile); $('play').onclick = () => playing ? play().catch(fail) : action(play); $('stop').onclick = () => stop().catch(fail);
 $('volume').oninput = () => { if (gain) gain.gain.setTargetAtTime(Number($('volume').value) / 100, audio.currentTime, .02); };
 $('open-link').onclick = () => $('link-dialog').showModal();
+$('open-workbench').onclick = () => action(async () => {
+  const value = snapshot(); toWorkbench(value); // Fail before opening a target that cannot retain these assets.
+  const fragment = await writeHandoff(value);
+  const url = new URL('../workbench/', base); url.hash = fragment;
+  await saveDraft(); location.assign(url.href);
+});
 $('link-form').onsubmit = e => { e.preventDefault(); const input = $('link-input').value; $('link-dialog').close(); action(() => openLink(input)); };
 $('open-files').onclick = () => $('file-input').click(); $('open-folder').onclick = () => $('folder-input').click();
 for (const id of ['file-input', 'folder-input']) $(id).onchange = () => action(async () => { const value = await importFiles($(id).files); $(id).value = ''; await install(value); });
@@ -478,6 +486,8 @@ try {
   const draft = await readDraft().catch(() => undefined);
   project = normalizeProject(draft || await template()); selected = project.entry; filesUI();
   const link = query.get('source') || query.get('url') || (query.get('gist') ? 'https://gist.github.com/unknown/' + query.get('gist') : hash);
-  if (link) await action(() => openLink(link));
+  if (link?.startsWith('#handoff:')) {
+    await action(async () => { await install(await readHandoff(link)); const url = new URL(location.href); url.hash = ''; history.replaceState(null, '', url); });
+  } else if (link) await action(() => openLink(link));
   else { message(draft ? 'Local draft restored.' : 'Ready. Edit the bundled muz template, or open a project.'); status('Local workspace'); }
 } catch (e) { fail(e); }

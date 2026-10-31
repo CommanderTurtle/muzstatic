@@ -2,6 +2,7 @@ import { cp, mkdir, readFile, writeFile, stat, rm, realpath } from 'node:fs/prom
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { buildWorkbench } from './workbench.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -39,7 +40,7 @@ if (config.engineDir) {
   // Refresh the selected local installation on every build, including uncommitted edits.
   // Only copy engine build inputs. Never modify the selected checkout.
   await mkdir(engine, { recursive: true });
-  for (const name of ['Cargo.toml', 'src', 'std', 'templates', 'crates']) {
+  for (const name of ['Cargo.toml', 'src', 'std', 'templates', 'crates', 'README.md', 'docs', 'examples']) {
     if (resolve(config.engineDir) === resolve(engine)) throw Error('--engine-dir must point to your source checkout, not the generated cache.');
     await removeGenerated(join(engine, name));
     await cp(join(config.engineDir, name), join(engine, name), { recursive: true, force: true, filter: path => !/(?:^|[\\/])(?:target|\.git)(?:[\\/]|$)/.test(path) });
@@ -56,7 +57,12 @@ if (config.engineDir) {
   const dirty = spawnSync('git', ['-C', config.engineDir, 'status', '--porcelain'], { encoding: 'utf8' });
   provenance = { repository: upstream.repository, revision: result.stdout?.trim() || 'local', local: true, dirty: Boolean(dirty.stdout?.trim()) };
 } else {
-  const exists = await stat(join(engine, '.git')).then(() => true).catch(() => false);
+  let exists = await stat(join(engine, '.git')).then(() => true).catch(() => false);
+  if (exists && spawnSync('git', ['status', '--porcelain'], { cwd: engine, encoding: 'utf8' }).stdout?.trim()) {
+    // Local-checkout builds can have refreshed this owned cache. Returning to
+    // the public pin must never silently retain those different build inputs.
+    await removeGenerated(engine); exists = false;
+  }
   if (!exists) {
     await removeGenerated(engine);
     run('git', ['-c', 'credential.helper=', '-c', 'core.askPass=', 'clone', '--no-checkout', '--filter=blob:none', upstream.repository, engine]);
@@ -64,8 +70,8 @@ if (config.engineDir) {
   const current = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: engine, encoding: 'utf8' });
   if (current.stdout?.trim() !== upstream.revision) {
     run('git', ['-c', 'credential.helper=', '-c', 'core.askPass=', 'fetch', '--depth', '1', 'origin', upstream.revision], engine);
-    run('git', ['checkout', '--detach', upstream.revision], engine);
   }
+  run('git', ['checkout', '--detach', upstream.revision], engine);
   provenance = { repository: upstream.repository, revision: upstream.revision, local: false, dirty: false };
 }
 // The bridge has its own lockfile and no desktop features. No patching of upstream.
@@ -115,12 +121,13 @@ for (const topic of ['language', 'workflow', 'performance', 'embedding']) {
 const source = join(root, 'dist/source');
 await removeGenerated(source);
 await mkdir(join(source, 'engine'), { recursive: true });
-for (const name of ['src', 'scripts', 'tests', 'toolkit', 'skills', 'docs', 'examples', '.gitignore', '.gitattributes', 'package.json', 'upstream.json', 'README.md', 'LICENSE']) await cp(join(root, name), join(source, name), { recursive: true });
+for (const name of ['src', 'scripts', 'tests', 'toolkit', 'skills', 'docs', 'examples', '.gitignore', '.gitattributes', 'package.json', 'bun.lock', 'upstream.json', 'workbench.json', 'README.md', 'LICENSE']) await cp(join(root, name), join(source, name), { recursive: true });
 for (const name of ['src', 'Cargo.toml', 'Cargo.lock']) await cp(join(root, 'engine', name), join(source, 'engine', name), { recursive: true });
 await cp(engine, join(source, 'upstream-muz'), { recursive: true, filter: path => !/(?:^|[\\/])(?:target|\.git)(?:[\\/]|$)/.test(path) });
 await mkdir(join(source, 'upstream-muz/docs'), { recursive: true });
 for (const topic of ['language', 'workflow', 'performance', 'embedding']) await cp(join(root, `dist/reference/${topic}.md`), join(source, `upstream-muz/docs/${topic}.md`));
-await writeFile(join(source, 'BUILD.txt'), 'Corresponding source for this build. From this directory: bun run dev --engine-dir ./upstream-muz\nEngine dependencies are selected by engine/Cargo.lock. Runtime files are ../assets/.\n');
+await writeFile(join(source, 'BUILD.txt'), 'Corresponding source for this build. From this directory: bun install, then bun run dev --engine-dir ./upstream-muz\nEngine dependencies are selected by engine/Cargo.lock. Frontend dependencies are selected by bun.lock. Runtime files are ../assets/ and ../workbench/.\n');
+await buildWorkbench({ root, engine, catalogRoot, provenance, removeGenerated });
 const sourceFiles = [];
 async function indexSource(dir, prefix = '') {
   const { readdir } = await import('node:fs/promises');
