@@ -44,6 +44,14 @@ if (config.engineDir) {
     await removeGenerated(join(engine, name));
     await cp(join(config.engineDir, name), join(engine, name), { recursive: true, force: true, filter: path => !/(?:^|[\\/])(?:target|\.git)(?:[\\/]|$)/.test(path) });
   }
+  const contrib = join(config.engineDir, 'contrib');
+  if (await stat(contrib).then(() => true).catch(() => false)) {
+    await removeGenerated(join(engine, 'contrib'));
+    await cp(contrib, join(engine, 'contrib'), { recursive: true, filter: async path => {
+      if (/(?:^|[\\/])(?:assets|target|\.git)(?:[\\/]|$)/.test(path)) return false;
+      return (await stat(path)).isDirectory() || /\.(muz|md|json|py)$/.test(path);
+    } });
+  }
   const result = spawnSync('git', ['-C', config.engineDir, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
   const dirty = spawnSync('git', ['-C', config.engineDir, 'status', '--porcelain'], { encoding: 'utf8' });
   provenance = { repository: upstream.repository, revision: result.stdout?.trim() || 'local', local: true, dirty: Boolean(dirty.stdout?.trim()) };
@@ -67,6 +75,7 @@ await mkdir(join(root, 'dist/assets'), { recursive: true });
 await cp(join(root, 'engine/target/wasm32-unknown-unknown/release/muzstatic_engine.wasm'), join(root, 'dist/assets/muz.wasm'));
 await cp(join(root, 'src/index.html'), join(root, 'dist/index.html'));
 await cp(join(root, 'src/style.css'), join(root, 'dist/assets/style.css'));
+await cp(join(root, 'src/studio.css'), join(root, 'dist/assets/studio.css'));
 const build = await Bun.build({ entrypoints: ['src/app.js', 'src/engine-worker.js', 'src/data-worker.js'], root: join(root, 'src'), outdir: join(root, 'dist/assets'), target: 'browser', minify: true, sourcemap: 'none' });
 if (!build.success) throw new AggregateError(build.logs, 'Browser build failed');
 await cp(join(root, 'src/player-worklet.js'), join(root, 'dist/assets/player-worklet.js'));
@@ -83,6 +92,21 @@ async function collect(dir, prefix) {
 }
 await collect(join(engine, 'std'), 'std');
 await writeFile(join(root, 'dist/assets/library.json'), JSON.stringify(modules));
+// Ship catalog descriptions and source mappings, never download the recordings.
+// Manifests with individual pinned URLs can be imported selectively in-browser.
+const catalogRoot = config.engineDir || engine;
+const packs = [];
+for (const name of ['vsco-2-ce', 'karoryfer']) {
+  const dir = join(catalogRoot, 'contrib', name);
+  const manifest = await readFile(join(dir, 'manifest.json'), 'utf8').then(JSON.parse).catch(() => undefined);
+  if (!manifest?.files?.some(f => f.url)) continue;
+  const { readdir } = await import('node:fs/promises');
+  const files = [];
+  for (const item of await readdir(dir)) if (item.endsWith('.muz') || item === 'README.md') files.push({ path: `contrib/${name}/${item}`, text: await readFile(join(dir, item), 'utf8') });
+  for (const item of manifest.files) if (item.url) files.push({ path: `contrib/${name}/assets/${item.path}`, url: item.url, bytes: item.bytes, sha256: item.sha256 });
+  packs.push({ title: name, license: Object.values(manifest.repositories || {}).map(r => `${r.name}: ${r.license}`).join('; '), files });
+}
+await writeFile(join(root, 'dist/assets/catalogs.json'), JSON.stringify(packs));
 await mkdir(join(root, 'dist/reference'), { recursive: true });
 for (const topic of ['language', 'workflow', 'performance', 'embedding']) {
   const selected = config.engineDir ? join(config.engineDir, `docs/${topic}.md`) : join(engine, `docs/${topic}.md`);
