@@ -1,6 +1,6 @@
 # muzpad
 
-A local music workbench for [muz](../muz-core), with a static browser application
+A local music workbench for [muz](https://github.com/CommanderTurtle/muzstatic/tree/muz-runtime), with a static browser application
 and a Linux-first Tauri 2 desktop application sharing the same editor and
 inspection interface. The browser uses WebAssembly and Web Audio; desktop owns a
 native muz-core engine child and never silently falls back to WASM. Write source,
